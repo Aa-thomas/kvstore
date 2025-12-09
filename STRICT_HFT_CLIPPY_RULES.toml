@@ -1,0 +1,201 @@
+# =============================================================================
+# CLIPPY CONFIGURATION – HFT / LOW-LATENCY TRADING ENGINE
+# =============================================================================
+# Balanced for: Safety, Determinism, Latency, Maintainability
+#
+# Profiles:
+#   - production: maximal strictness, zero panics, zero nondeterminism
+#   - development: moderately strict, fewer false positives
+#   - tests/bench: allow panic-based testing
+#
+# =============================================================================
+
+
+#############################################
+# GLOBAL BASELINE (APPLIES TO ALL PROFILES) #
+#############################################
+
+[lints.clippy]
+all = "warn"
+pedantic = "warn"
+cargo = "warn"
+
+# ------------------------------------------
+# Safety: No hidden traps
+# ------------------------------------------
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"               # overridden in hot-path modules
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+panic_in_result_fn = "deny"
+missing_panics_doc = "deny"
+missing_errors_doc = "warn"
+
+# ------------------------------------------
+# Floating-point correctness (Quant-critical)
+# ------------------------------------------
+float_cmp = "deny"
+float_cmp_const = "deny"
+float_equality_without_abs = "deny"
+cast_precision_loss = "deny"
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+lossy_float_literal = "warn"
+imprecise_flops = "warn"
+suboptimal_flops = "warn"
+excessive_precision = "warn"
+
+# ------------------------------------------
+# Performance
+# ------------------------------------------
+redundant_clone = "warn"
+clone_on_copy = "warn"
+inefficient_to_string = "warn"
+string_add = "warn"
+string_add_assign = "warn"
+useless_conversion = "warn"
+needless_collect = "warn"
+vec_init_then_push = "warn"
+explicit_iter_loop = "warn"
+needless_range_loop = "warn"
+iter_nth_zero = "warn"
+iter_skip_next = "warn"
+large_enum_variant = "warn"
+
+# ------------------------------------------
+# Concurrency / async pitfalls
+# ------------------------------------------
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+mutex_integer = "warn"
+mutex_atomic = "warn"
+unused_async = "deny"
+
+# ------------------------------------------
+# Error handling
+# ------------------------------------------
+result_unit_err = "deny"
+map_err_ignore = "deny"
+match_wild_err_arm = "deny"
+wildcard_enum_match_arm = "warn"
+
+# ------------------------------------------
+# Cognitive complexity / maintainability
+# ------------------------------------------
+cognitive_complexity = "warn"
+too_many_lines = "warn"
+type_complexity = "warn"
+too_many_arguments = "warn"
+fn_params_excessive_bools = "warn"
+
+# ------------------------------------------
+# Numeric correctness
+# ------------------------------------------
+default_numeric_fallback = "deny"
+let_underscore_untyped = "warn"
+
+# ------------------------------------------
+# Unsafe code
+# ------------------------------------------
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+
+
+#########################################
+# STRICT PRODUCTION SETTINGS (DEFAULT) #
+#########################################
+
+[lints]
+warnings = "deny"
+
+[lints.clippy.cognitive_complexity]
+threshold = 20    # Increased for realistic matching engines
+
+[lints.clippy.too_many_lines]
+threshold = 120   # Parsing/routing/decoding logic often >80 lines
+
+[lints.clippy.too_many_arguments]
+threshold = 8     # Market data processing often needs many params
+
+[lints.clippy.type_complexity]
+threshold = 200   # Parsing + domain tuple types are naturally complex
+
+
+##########################################
+# DISALLOWED TYPES & METHODS (CRITICAL) #
+##########################################
+
+# These MUST NOT appear in production code. Total dealbreakers.
+
+[lints.clippy.disallowed_methods]
+# Wall time can go backwards — NEVER use for HFT timing
+"std::time::SystemTime::now" = "deny"
+
+# Blocking calls — forbidden in any runtime
+"std::thread::sleep" = "deny"
+
+# Slow filesystem I/O — only allow in startup/init
+"std::fs::read" = "deny"
+"std::fs::write" = "deny"
+"std::fs::File::open" = "deny"
+
+# Vec::remove(0) shifts memory — kills latency
+"std::vec::Vec::remove" = "deny"
+
+# BTreeMap permitted but HashMap nondeterministic
+"std::collections::HashMap::new" = "deny"
+
+[lints.clippy.disallowed_types]
+"f32" = "deny"                         # Money must not use f32
+"std::collections::HashMap" = "deny"   # Nondeterministic iteration
+"std::sync::Mutex" = "deny"            # Use parking_lot or atomics
+"String" = "deny"                      # Only allowed outside hot paths
+"VecDeque" = "deny"                    # Surprisingly slow across CPUs
+
+
+###################################
+# HOT-PATH EXCEPTIONS (CRITICAL) #
+###################################
+# These modules require carefully tuned escape hatches.
+
+# Allow indexing in hand-verified hot-path modules
+[[lints.clippy.indexing_slicing.allow]]
+paths = ["src/matching/*", "src/marketdata/*", "src/orderbook/*"]
+
+# Allow String usage in parsing only
+[[lints.clippy.disallowed_types.allow]]
+paths = ["src/protocol/*"]
+types = ["String"]
+
+# Allow HashMap in non-latency-critical orchestration modules
+[[lints.clippy.disallowed_types.allow]]
+paths = ["src/orchestration/*"]
+types = ["std::collections::HashMap"]
+
+
+#############################
+# TESTS & BENCH EXCEPTIONS #
+#############################
+
+# Tests can use panic, unwrap, expect, indexing, Strings, etc.
+
+[[lints.clippy.unwrap_used.allow]]
+paths = ["tests/*", "benches/*"]
+
+[[lints.clippy.expect_used.allow]]
+paths = ["tests/*", "benches/*"]
+
+[[lints.clippy.panic.allow]]
+paths = ["tests/*", "benches/*"]
+
+[[lints.clippy.indexing_slicing.allow]]
+paths = ["tests/*", "benches/*"]
+
+[[lints.clippy.disallowed_types.allow]]
+paths = ["tests/*", "benches/*"]
+types = ["String", "std::collections::HashMap"]
+
+
